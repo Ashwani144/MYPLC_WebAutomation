@@ -104,10 +104,12 @@ class AdditionalCompanyPage(BasePage):
         company_input = self.page.locator(self.COMPANY_NAME)
         expect(company_input).to_be_visible(timeout=15000)
         company_input.fill(company_name)
+        expect(company_input).to_have_value(company_name)
 
         brand_input = self.page.locator(self.BRAND_NAME)
         expect(brand_input).to_be_visible(timeout=15000)
         brand_input.fill(brand_name)
+        expect(brand_input).to_have_value(brand_name)
 
         # The Header editor is first; the Footer editor is second.
         self._fill_rich_text_editor(0, section_header)
@@ -118,7 +120,6 @@ class AdditionalCompanyPage(BasePage):
         expect(save_button).to_be_enabled(timeout=15000)
         save_button.click(timeout=15000)
 
-        # Saving the company form opens a draft model section.
         expect(company_input).to_be_hidden(timeout=30000)
         expect(self.page.locator(self.DRAFT_ROW)).to_be_visible(
             timeout=60000
@@ -134,7 +135,7 @@ class AdditionalCompanyPage(BasePage):
         additional_company_model_number: str,
         additional_company_description: str,
     ) -> None:
-        """Fill the draft row and confirm its Save Row Changes dialog."""
+        """Fill, verify, and save the draft model row."""
         draft_row = self.page.locator(self.DRAFT_ROW)
         expect(draft_row).to_be_visible(timeout=30000)
 
@@ -142,6 +143,7 @@ class AdditionalCompanyPage(BasePage):
         expect(main_model).to_be_visible(timeout=15000)
         expect(main_model).to_be_enabled(timeout=15000)
         main_model.fill(main_model_number)
+        expect(main_model).to_have_value(main_model_number)
 
         additional_model = self.page.locator(
             self.ADDITIONAL_COMPANY_MODEL_NUMBER
@@ -149,6 +151,10 @@ class AdditionalCompanyPage(BasePage):
         expect(additional_model).to_be_visible(timeout=15000)
         expect(additional_model).to_be_editable(timeout=15000)
         additional_model.fill(additional_company_model_number)
+        expect(additional_model).to_have_text(
+            additional_company_model_number,
+            timeout=10000,
+        )
 
         description = self.page.locator(
             self.ADDITIONAL_COMPANY_DESCRIPTION
@@ -156,21 +162,30 @@ class AdditionalCompanyPage(BasePage):
         expect(description).to_be_visible(timeout=15000)
         expect(description).to_be_editable(timeout=15000)
         description.fill(additional_company_description)
+        expect(description).to_have_text(
+            additional_company_description,
+            timeout=10000,
+        )
 
-        # Reuse the existing model-row Save and Yes confirmation methods.
+        # Blur the editable cells so the page processes their final values.
+        description.press("Tab")
+
+        LOGGER.info(
+            "Verified draft row values: main=%s, additional=%s, "
+            "description=%s",
+            main_model_number,
+            additional_company_model_number,
+            additional_company_description,
+        )
+
         self.applications_page.click_save()
         self.applications_page.confirm_save()
         self.applications_page.validate_models_update_success()
 
-        LOGGER.info(
-            "Additional Company model row saved: main=%s, "
-            "additional=%s",
-            main_model_number,
-            additional_company_model_number,
-        )
+        LOGGER.info("Additional Company model row saved")
 
     def validate_company_tab(self, company_name: str) -> None:
-        """Verify the saved company appears in Additional Companies."""
+        """Open and verify the saved company tab."""
         tab = self.page.locator(self.ADDITIONAL_COMPANIES_TAB)
         expect(tab).to_be_visible(timeout=30000)
         tab.click(timeout=15000)
@@ -181,6 +196,7 @@ class AdditionalCompanyPage(BasePage):
         )
         expect(company_tab).to_have_count(1, timeout=60000)
         expect(company_tab).to_be_visible(timeout=30000)
+        company_tab.click(timeout=15000)
 
         empty_state = self.page.get_by_text(
             "No additional companies for review.",
@@ -188,10 +204,7 @@ class AdditionalCompanyPage(BasePage):
         )
         expect(empty_state).to_be_hidden(timeout=30000)
 
-        LOGGER.info(
-            "Additional Company tab is visible: %s",
-            company_name,
-        )
+        LOGGER.info("Additional Company tab opened: %s", company_name)
 
     def add_additional_company_with_model(
         self,

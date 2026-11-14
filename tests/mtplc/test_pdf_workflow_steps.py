@@ -25,6 +25,7 @@ def test_pdf_includes_each_scenario_and_its_execution_statuses(
             "model_number_summary": "Model-A, Model-B",
             "completed_steps": [1, 2],
             "started_steps": [1, 2],
+            "step_durations": {1: 1.236, 2: 2.5},
         },
         {
             "nodeid": "test_application_status",
@@ -64,6 +65,10 @@ def test_pdf_includes_each_scenario_and_its_execution_statuses(
     assert "Change status" in report_html
     assert "P-12345" in report_html
     assert "P-67890" in report_html
+    assert report_html.count("Response Time") == 1
+    assert "1.24 s" in report_html
+    assert "2.50 s" in report_html
+    assert report_html.count('class="step-response-time"') == 2
     assert re.search(
         r'class="step-status step-failed">\s*FAILED\s*</td>',
         report_html,

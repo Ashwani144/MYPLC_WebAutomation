@@ -379,9 +379,16 @@ def _get_report_scenarios() -> list[dict]:
                 "application_numbers": [],
                 "model_summaries": [],
                 "step_screenshots": {},
+                "step_durations": {},
             },
         )
         scenario["results"].append(result)
+        for step, duration in result.get("step_durations", {}).items():
+            step_number = int(step)
+            scenario["step_durations"][step_number] = (
+                scenario["step_durations"].get(step_number, 0.0)
+                + duration
+            )
         for screenshot in result.get("step_screenshots", []):
             scenario["step_screenshots"][int(screenshot["step"])] = (
                 screenshot["path"]
@@ -521,6 +528,22 @@ def pytest_runtest_makereport(
 
         status = "UNKNOWN"
 
+    step_start_times = {}
+    step_durations = {}
+    for key, value in item.user_properties:
+        if key == "workflow_step_timing_started":
+            step, _, started_at = str(value).partition("::")
+            step_start_times[int(step)] = float(started_at)
+        elif key == "workflow_step_timing_completed":
+            step, _, completed_at = str(value).partition("::")
+            step_number = int(step)
+            started_at = step_start_times.get(step_number)
+            if started_at is not None:
+                step_durations[step_number] = max(
+                    0.0,
+                    float(completed_at) - started_at,
+                )
+
     # --------------------------------------------------------
     # Store Result
     # --------------------------------------------------------
@@ -584,6 +607,7 @@ def pytest_runtest_makereport(
                 for key, value in item.user_properties
                 if key == "workflow_step_started"
             ],
+            "step_durations": step_durations,
             "step_screenshots": [
                 {
                     "step": int(value.partition("::")[0]),
@@ -914,6 +938,7 @@ def _generate_scenario_table(
     steps: list[str] | None = None,
     statuses: list[str] | None = None,
     step_screenshots: dict[int, str] | None = None,
+    step_durations: dict[int, float] | None = None,
 ) -> str:
     """Generate the scenario step table with optional visual evidence."""
     steps = SCENARIO_STEPS if steps is None else steps
@@ -925,6 +950,10 @@ def _generate_scenario_table(
     step_screenshots = (
         {} if step_screenshots is None else step_screenshots
     )
+    step_durations = (
+        {} if step_durations is None else step_durations
+    )
+    response_time_column = bool(step_durations)
 
     rows = ""
 
@@ -983,6 +1012,17 @@ def _generate_scenario_table(
                     path,
                 )
 
+        response_time = (
+            f"{step_durations[index]:.2f} s"
+            if index in step_durations
+            else "&mdash;"
+        )
+        response_time_cell = (
+            f'<td class="step-response-time">{response_time}</td>'
+            if response_time_column
+            else ""
+        )
+
         rows += f"""
         <tr>
 
@@ -998,6 +1038,8 @@ def _generate_scenario_table(
                 {status}
             </td>
 
+            {response_time_cell}
+
             <td class="step-evidence">
                 {evidence}
             </td>
@@ -1006,7 +1048,7 @@ def _generate_scenario_table(
         """
 
     return f"""
-    <table class="scenario-table">
+    <table class="scenario-table{' has-response-time' if response_time_column else ''}">
 
         <thead>
 
@@ -1023,6 +1065,14 @@ def _generate_scenario_table(
                 <th class="step-status-header">
                     Status
                 </th>
+
+                {
+                    '<th class="step-response-time-header">'
+                    'Response Time'
+                    '</th>'
+                    if response_time_column
+                    else ''
+                }
 
                 <th class="step-evidence-header">
                     Evidence
@@ -1313,6 +1363,7 @@ def _generate_pdf_source_html() -> None:
             scenario["steps"],
             scenario["statuses"],
             scenario["step_screenshots"],
+            scenario["step_durations"],
         )
         scenario_tables.append(
             f"""
@@ -1698,6 +1749,25 @@ body {{
 .step-evidence {{
 
     width: 24%;
+
+    text-align: center;
+}}
+
+.scenario-table.has-response-time .step-description {{
+
+    width: 40%;
+}}
+
+.scenario-table.has-response-time .step-status-header,
+.scenario-table.has-response-time .step-status {{
+
+    width: 12%;
+}}
+
+.step-response-time-header,
+.step-response-time {{
+
+    width: 16%;
 
     text-align: center;
 }}

@@ -53,6 +53,9 @@ python -m pytest tests/mtplc/test_models_add_edit_delete.py -v --headed
 # Run both model scenarios in one execution so the PDF contains both step tables
 python -m pytest tests/mtplc/test_models_add_section.py tests/mtplc/test_models_add_edit_delete.py -v --headed
 
+# Run the five consolidated MTPLC smoke scenarios in one pytest session
+python run_mtplc_smoke.py -v --headed
+
 # Choose a target application for the MTPLC validation workflow
 python -m pytest tests/mtplc/test_application_validation.py --application-number P-254481 -v --app-headed
 
@@ -81,6 +84,8 @@ The master UI tests use the configured base URL and `testdata/login_data.xlsx`; 
 - Logs: `reports/logs/`
 
 The MTPLC PDF includes per-scenario execution steps and their pass/fail/not-executed status. The combined model command creates one report containing both model scenarios; running either test by itself creates a report for that scenario. CRUD step screenshots are embedded beside their corresponding steps. Workflow tests should record started and completed steps so a failure is attributed to the active step. The report helper remains in `mtplc/reporting.py`, isolated from the master's pytest reporter.
+
+The Add Section workflow PDF also shows each completed step's response time in seconds. Other scenario reports retain the existing table until per-step timing is enabled for them.
 
 ## Configuration and dependencies
 

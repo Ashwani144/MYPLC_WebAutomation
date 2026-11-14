@@ -1,4 +1,5 @@
 import secrets
+import time
 from pathlib import Path
 
 import pytest
@@ -6,8 +7,10 @@ import pytest
 from mtplc.config.settings import settings
 from mtplc.pages.application_details_page import ApplicationDetailsPage
 from mtplc.pages.clients_page import ClientsPage
+from mtplc.pages.file_details_page import FileDetailsPage
 from mtplc.pages.launch_page import LaunchPage
 from mtplc.pages.login_page import LoginPage
+from mtplc.pages.logout_page import LogoutPage
 from mtplc.pages.models_add_section_page import ModelsAddSectionPage
 
 
@@ -27,6 +30,11 @@ SCENARIO_STEPS = [
     "Anish.Desai: confirm List and accept confirmation dialogs",
     "Anish.Desai: verify both models in Certificate Preview",
     "Anish.Desai: complete the application and verify the PDF and redirect",
+    "Anish.Desai: log out after completing the application",
+    "R&T Plumbing Certification Admin: log in successfully",
+    "Admin: reopen the same application and open its associated File",
+    "Admin: open the File Models tab and verify both created model numbers",
+    "R&T Plumbing Certification Admin: log out successfully",
 ]
 
 
@@ -37,6 +45,12 @@ def _start_workflow_step(
     request.node.user_properties.append(
         ("workflow_step_started", step_number)
     )
+    request.node.user_properties.append(
+        (
+            "workflow_step_timing_started",
+            f"{step_number}::{time.perf_counter()}",
+        )
+    )
 
 
 def _record_workflow_step(
@@ -46,6 +60,34 @@ def _record_workflow_step(
     request.node.user_properties.append(
         ("workflow_step_completed", step_number)
     )
+    request.node.user_properties.append(
+        (
+            "workflow_step_timing_completed",
+            f"{step_number}::{time.perf_counter()}",
+        )
+    )
+
+
+def _capture_step_screenshot(
+    page,
+    request: pytest.FixtureRequest,
+    application_id: str,
+    step_number: int,
+) -> Path:
+    """Capture admin File model rows as PDF evidence for the workflow step."""
+    screenshot_dir = Path("reports/screenshots/model_file_admin")
+    screenshot_dir.mkdir(parents=True, exist_ok=True)
+    screenshot_path = (
+        screenshot_dir / f"{application_id}_admin_file_models.png"
+    ).resolve()
+    page.screenshot(path=str(screenshot_path), full_page=True)
+    request.node.user_properties.append(
+        (
+            "workflow_step_screenshot",
+            f"{step_number}::{screenshot_path}",
+        )
+    )
+    return screenshot_path
 
 
 @pytest.mark.regression
@@ -199,3 +241,58 @@ def test_create_application_add_sections_list_and_complete(
 
     assert pdf_path.is_file(), f"Completion PDF was not saved: {pdf_path}"
     _record_workflow_step(request, 14)
+
+    logout_page = LogoutPage(page)
+
+    _start_workflow_step(request, 15)
+    logout_page.click_logout()
+    page.locator(LoginPage.USERNAME).wait_for(
+        state="visible",
+        timeout=30000,
+    )
+    login_page.validate_login_page()
+    _record_workflow_step(request, 15)
+
+    _start_workflow_step(request, 16)
+    launch_page.open()
+    login_page.validate_login_page()
+    username, password = settings.credentials_for("admin")
+    login_page.login(username=username, password=password)
+    login_page.wait_for_login_navigation()
+    login_page.validate_successful_login()
+    _record_workflow_step(request, 16)
+
+    _start_workflow_step(request, 17)
+    page.goto(
+        f"{settings.base_url}/admin/applications"
+        f"#/details/{application_id}/details/",
+        wait_until="domcontentloaded",
+        timeout=60000,
+    )
+    details_page = ApplicationDetailsPage(page)
+    details_page.validate_application_details(application_id)
+    file_page = FileDetailsPage(page)
+    file_page.open_from_application()
+    _record_workflow_step(request, 17)
+
+    _start_workflow_step(request, 18)
+    file_page.click_models_tab()
+    file_page.validate_model_numbers_visible(
+        (model_number, model_number_after)
+    )
+    _capture_step_screenshot(
+        page,
+        request,
+        application_id,
+        18,
+    )
+    _record_workflow_step(request, 18)
+
+    _start_workflow_step(request, 19)
+    logout_page.click_logout()
+    page.locator(LoginPage.USERNAME).wait_for(
+        state="visible",
+        timeout=30000,
+    )
+    login_page.validate_login_page()
+    _record_workflow_step(request, 19)
