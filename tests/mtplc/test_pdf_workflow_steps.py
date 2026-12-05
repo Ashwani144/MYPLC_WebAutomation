@@ -146,6 +146,74 @@ def test_report_scenarios_collect_step_screenshots(
     }
 
 
+def test_reposition_pdf_includes_before_and_after_screenshots(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    steps = [
+        "BEFORE: capture section order before the first move",
+        "AFTER: reposition the first section",
+        "BEFORE: capture section order before the second move",
+        "AFTER: reposition the second section",
+        "BEFORE: capture section order before the third move",
+        "AFTER: reposition the third section",
+        "BEFORE: capture first multi-model section rows",
+        "AFTER: move model A1 after model A2",
+        "BEFORE: capture second multi-model section rows",
+        "AFTER: move model B1 after model B2",
+    ]
+    screenshots = []
+    for step in range(1, 11):
+        screenshot_path = tmp_path / f"reposition-{step}.png"
+        screenshot_path.write_bytes(b"png")
+        screenshots.append(
+            {"step": step, "path": str(screenshot_path)}
+        )
+
+    monkeypatch.setattr(
+        report_config,
+        "TEST_RESULTS",
+        [
+            {
+                "nodeid": "test_reposition",
+                "name": "test_reposition",
+                "status": "PASSED",
+                "duration": 1.0,
+                "longrepr": "",
+                "screenshot": None,
+                "url": None,
+                "scenario_name": "Model Section and Model Repositioning",
+                "scenario_steps": steps,
+                "completed_steps": list(range(1, 11)),
+                "started_steps": list(range(1, 11)),
+                "step_screenshots": screenshots,
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        report_config,
+        "PDF_SOURCE_HTML",
+        tmp_path / "reposition-report.html",
+    )
+    monkeypatch.setattr(
+        report_config,
+        "_image_to_base64",
+        lambda _path: "data:image/png;base64,encoded",
+    )
+
+    report_config._generate_pdf_source_html()
+    report_html = report_config.PDF_SOURCE_HTML.read_text(
+        encoding="utf-8"
+    )
+
+    assert "Model Section and Model Repositioning" in report_html
+    for step in steps:
+        assert step in report_html
+    assert report_html.count(
+        'class="step-evidence-image"'
+    ) == 10
+
+
 def test_scenario_table_embeds_step_screenshot(
     monkeypatch,
     tmp_path,

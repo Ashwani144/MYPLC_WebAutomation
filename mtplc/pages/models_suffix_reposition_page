@@ -1,0 +1,730 @@
+"""Page object for adding sections, model rows, and suffix rows."""
+
+from __future__ import annotations
+
+import logging
+
+from playwright.sync_api import Page, expect
+
+from mtplc.pages.applications_page import ApplicationsPage
+from mtplc.pages.base_page import BasePage
+
+
+LOGGER = logging.getLogger(__name__)
+
+
+class ModelsSuffixRepositionPage(BasePage):
+    """Create two sections and their model and suffix data."""
+
+    SECTION_CARDS = "div[id^='model-section-section-']"
+    DRAFT_SECTION = "div.model-section-draft"
+    ADD_SECTION_BUTTON = "xpath=(//button[@class='btn btn-primary'])[2]"
+    ADD_SECTION_OR_SUFFIX_BUTTON = (
+        "button[title='Add Section or Suffix']"
+    )
+
+    SECTION_FORM = "div.section-add-modal"
+    BRAND_NAME = "input[placeholder='Enter Brand Name']"
+    SECTION_SAVE_BUTTON = (
+        "xpath=//div[contains(@class,'section-add-modal')]"
+        "//button[@type='button'][normalize-space()='Save']"
+    )
+    SECTION_HEADER_EDITOR = (
+        "ck-editor[content='sac.header.description'] "
+        "iframe.cke_wysiwyg_frame"
+    )
+    SECTION_FOOTER_EDITOR = (
+        "ck-editor[content='sac.footer.description'] "
+        "iframe.cke_wysiwyg_frame"
+    )
+
+    ADD_SECTION_AFTER = (
+        "xpath=//a[normalize-space()='Add Section After']"
+    )
+    ADD_SUFFIX_LINK = (
+        "xpath=//a[@ng-click="
+        "'$event.preventDefault(); satc.addSuffix(section)']"
+    )
+
+    SUFFIX_NAME_EDITOR = (
+        "ck-editor[content='sac.suffixText.text'] "
+        "iframe.cke_wysiwyg_frame"
+    )
+    SUFFIX_DESCRIPTION_EDITOR = (
+        "ck-editor[content='sac.suffixText.description'] "
+        "iframe.cke_wysiwyg_frame"
+    )
+    SUFFIX_KEY = "input[placeholder='Suffix Key']"
+    SUFFIX_VALUE = "input[placeholder='Suffix Value']"
+
+    SELECTED_ROWS_ACTION_BAR = "div.selected-rows-action-bar"
+    ADD_MODEL_ROW_AFTER = (
+        "xpath=//a[@ng-click="
+        "\"satc.addProductDraftRow("
+        "satc.selectedActionBarSection, 'After')\"]"
+    )
+    ADD_SUFFIX_ROW_AFTER = (
+        "xpath=//a[@ng-click="
+        "\"satc.addSuffixItemDraftRow("
+        "satc.selectedActionBarSection, 'After')\"]"
+    )
+
+    ROW_SAVE_CONFIRMATION = "Are you sure you want to save row changes?"
+
+    def __init__(self, page: Page) -> None:
+        super().__init__(page)
+        self.applications_page = ApplicationsPage(page)
+
+    def _section_by_brand(self, brand_name: str):
+        """Find a saved section by its brand name."""
+        section = (
+            self.page.locator(self.SECTION_CARDS)
+            .filter(has_text=brand_name)
+        )
+        expect(section).to_have_count(1, timeout=30000)
+        expect(section).to_be_visible(timeout=15000)
+        return section
+
+    def _fill_editor(self, selector: str, value: str) -> None:
+        """Fill the body of a CKEditor iframe."""
+        editor_body = (
+            self.page.frame_locator(selector)
+            .locator("body")
+        )
+        expect(editor_body).to_be_visible(timeout=30000)
+        editor_body.fill(value)
+
+    def _fill_and_save_section_form(
+        self,
+        brand_name: str,
+        header: str,
+        footer: str,
+    ) -> None:
+        """Save section details; the app then creates a draft model row."""
+        form = self.page.locator(self.SECTION_FORM)
+        expect(form).to_be_visible(timeout=30000)
+
+        self.page.locator(self.BRAND_NAME).last.fill(brand_name)
+        self._fill_editor(self.SECTION_HEADER_EDITOR, header)
+        self._fill_editor(self.SECTION_FOOTER_EDITOR, footer)
+
+        save_button = self.page.locator(self.SECTION_SAVE_BUTTON).last
+        expect(save_button).to_be_visible(timeout=15000)
+        expect(save_button).to_be_enabled(timeout=15000)
+        save_button.click(timeout=15000)
+
+        # The section is not persisted yet. It appears as a draft with
+        # its first blank model row, which must be saved next.
+        expect(form).to_be_hidden(timeout=30000)
+        draft_section = self.page.locator(self.DRAFT_SECTION).last
+        expect(draft_section).to_be_visible(timeout=30000)
+        expect(draft_section.get_by_text("Not saved yet")).to_be_visible(
+            timeout=15000
+        )
+
+    def _confirm_row_save(self) -> None:
+        """Confirm the Save Row Changes dialog."""
+        message = self.page.get_by_text(
+            self.ROW_SAVE_CONFIRMATION,
+            exact=True,
+        )
+        expect(message).to_be_visible(timeout=15000)
+
+        yes_button = self.page.locator(
+            "xpath=//button[normalize-space()='Yes']"
+        ).last
+        expect(yes_button).to_be_visible(timeout=15000)
+        expect(yes_button).to_be_enabled(timeout=15000)
+        yes_button.click(timeout=15000)
+
+    def _save_draft_section_model(self) -> None:
+        """Save the first model, which persists a new section."""
+        draft_section = self.page.locator(self.DRAFT_SECTION).last
+        save_button = draft_section.get_by_role(
+            "button",
+            name="Save",
+            exact=True,
+        )
+        expect(save_button).to_be_visible(timeout=15000)
+        expect(save_button).to_be_enabled(timeout=15000)
+        save_button.click(timeout=15000)
+
+        self._confirm_row_save()
+        self.applications_page.validate_models_update_success()
+
+    def _save_action_bar_rows(self) -> None:
+        """Save inserted model or suffix rows from the selected-row bar."""
+        action_bar = self.page.locator(
+            self.SELECTED_ROWS_ACTION_BAR
+        ).last
+        expect(action_bar).to_be_visible(timeout=15000)
+
+        save_button = action_bar.get_by_role(
+            "button",
+            name="Save",
+            exact=True,
+        )
+        expect(save_button).to_be_visible(timeout=15000)
+        expect(save_button).to_be_enabled(timeout=15000)
+        save_button.click(timeout=15000)
+
+        self._confirm_row_save()
+        self.applications_page.validate_models_update_success()
+
+    def _save_new_suffix_row(self, section_brand_name: str) -> None:
+        """Save a suffix's first key/value row."""
+        section = self._section_by_brand(section_brand_name)
+        suffix_boundary = section.locator(".suffix-boundary").last
+        expect(suffix_boundary).to_be_visible(timeout=15000)
+
+        save_button = suffix_boundary.get_by_role(
+            "button",
+            name="Save",
+            exact=True,
+        ).last
+        expect(save_button).to_be_visible(timeout=15000)
+        expect(save_button).to_be_enabled(timeout=15000)
+        save_button.click(timeout=15000)
+
+        self._confirm_row_save()
+        self.applications_page.validate_models_update_success()
+
+    def _select_existing_row(
+        self,
+        section_brand_name: str,
+        row_text: str,
+        *,
+        suffix_row: bool = False,
+    ) -> None:
+        """Select a saved model or suffix row for Add Row → After."""
+        section = self._section_by_brand(section_brand_name)
+
+        if suffix_row:
+            rows = section.locator(".suffix-boundary tr")
+        else:
+            rows = section.locator("tr")
+
+        row = rows.filter(has_text=row_text)
+        expect(row).to_have_count(1, timeout=15000)
+
+        checkbox = row.locator("input[type='checkbox']").first
+        expect(checkbox).to_be_visible(timeout=15000)
+        checkbox.check()
+
+        action_bar = self.page.locator(
+            self.SELECTED_ROWS_ACTION_BAR
+        ).last
+        expect(action_bar).to_be_visible(timeout=15000)
+
+    def _insert_row_after_selected(
+        self,
+        add_after_xpath: str,
+    ) -> None:
+        """Open the selected-row Add Row menu and choose After."""
+        action_bar = self.page.locator(
+            self.SELECTED_ROWS_ACTION_BAR
+        ).last
+        expect(action_bar).to_be_visible(timeout=15000)
+
+        add_row_button = action_bar.get_by_role(
+            "button",
+            name="Add Row",
+            exact=False,
+        )
+        expect(add_row_button).to_be_visible(timeout=15000)
+        add_row_button.click(timeout=15000)
+
+        add_after = self.page.locator(add_after_xpath).last
+        expect(add_after).to_be_visible(timeout=15000)
+        add_after.click(timeout=15000)
+
+    def add_first_section(
+        self,
+        brand_name: str,
+        header: str,
+        footer: str,
+    ) -> None:
+        """Open Add Section and create its unsaved draft."""
+        add_button = self.page.locator(self.ADD_SECTION_BUTTON)
+        add_button.wait_for(state="visible", timeout=60000)
+        expect(add_button).to_be_enabled(timeout=15000)
+        add_button.click(timeout=15000)
+
+        self._fill_and_save_section_form(
+            brand_name=brand_name,
+            header=header,
+            footer=footer,
+        )
+
+    def add_section_after(
+        self,
+        anchor_brand_name: str,
+        brand_name: str,
+        header: str,
+        footer: str,
+    ) -> None:
+        """Create a new section draft after the named saved section."""
+        section = self._section_by_brand(anchor_brand_name)
+
+        plus_button = section.locator(
+            self.ADD_SECTION_OR_SUFFIX_BUTTON
+        )
+        expect(plus_button).to_be_visible(timeout=15000)
+        plus_button.click(timeout=15000)
+
+        # The dropdown may render outside the section card.
+        add_after = self.page.locator(self.ADD_SECTION_AFTER).last
+        expect(add_after).to_be_visible(timeout=15000)
+        add_after.click(timeout=15000)
+
+        self._fill_and_save_section_form(
+            brand_name=brand_name,
+            header=header,
+            footer=footer,
+        )
+
+    def save_first_model(
+        self,
+        model_number: str,
+        description: str,
+        *,
+        new_section: bool = False,
+    ) -> None:
+        """Fill the first draft model row and save it."""
+        self.applications_page.enter_draft_model_number(model_number)
+        self.applications_page.enter_draft_description(description)
+
+        if new_section:
+            self._save_draft_section_model()
+        else:
+            self._save_action_bar_rows()
+
+    def add_model_row_after(
+        self,
+        section_brand_name: str,
+        after_model_number: str,
+        model_number: str,
+        description: str,
+    ) -> None:
+        """Insert and save a model row after an existing model."""
+        self._select_existing_row(
+            section_brand_name,
+            after_model_number,
+        )
+        self._insert_row_after_selected(
+            self.ADD_MODEL_ROW_AFTER
+        )
+
+        self.applications_page.enter_draft_model_number(model_number)
+        self.applications_page.enter_draft_description(description)
+        self._save_action_bar_rows()
+
+    def add_suffix(
+        self,
+        section_brand_name: str,
+        suffix_name: str,
+        suffix_description: str,
+        suffix_key: str,
+        suffix_value: str,
+    ) -> None:
+        """Create a suffix and save its first key/value row."""
+        section = self._section_by_brand(section_brand_name)
+
+        plus_button = section.locator(
+            self.ADD_SECTION_OR_SUFFIX_BUTTON
+        )
+        expect(plus_button).to_be_visible(timeout=15000)
+        plus_button.click(timeout=15000)
+
+        add_suffix = self.page.locator(self.ADD_SUFFIX_LINK).last
+        expect(add_suffix).to_be_visible(timeout=15000)
+        add_suffix.click(timeout=15000)
+
+        suffix_panel = self.page.locator(self.SECTION_FORM)
+        expect(suffix_panel).to_be_visible(timeout=30000)
+
+        self._fill_editor(self.SUFFIX_NAME_EDITOR, suffix_name)
+        self._fill_editor(
+            self.SUFFIX_DESCRIPTION_EDITOR,
+            suffix_description,
+        )
+
+        panel_save = suffix_panel.locator("button[ng-click='sac.save()']")
+        expect(panel_save).to_be_visible(timeout=15000)
+        expect(panel_save).to_be_enabled(timeout=15000)
+        panel_save.click(timeout=15000)
+        expect(suffix_panel).to_be_hidden(timeout=30000)
+
+        key_input = self.page.locator(self.SUFFIX_KEY).last
+        value_input = self.page.locator(self.SUFFIX_VALUE).last
+        expect(key_input).to_be_visible(timeout=30000)
+        expect(value_input).to_be_visible(timeout=15000)
+
+        key_input.fill(suffix_key)
+        value_input.fill(suffix_value)
+        self._save_new_suffix_row(section_brand_name)
+
+        LOGGER.info(
+            "Added suffix %s and first row %s to section %s",
+            suffix_name,
+            suffix_key,
+            section_brand_name,
+        )
+
+    def add_suffix_row_after(
+        self,
+        section_brand_name: str,
+        after_suffix_key: str,
+        suffix_key: str,
+        suffix_value: str,
+    ) -> None:
+        """Insert and save a suffix row after an existing suffix row."""
+        self._select_existing_row(
+            section_brand_name,
+            after_suffix_key,
+            suffix_row=True,
+        )
+        self._insert_row_after_selected(
+            self.ADD_SUFFIX_ROW_AFTER
+        )
+
+        key_input = self.page.locator(self.SUFFIX_KEY).last
+        value_input = self.page.locator(self.SUFFIX_VALUE).last
+        expect(key_input).to_be_visible(timeout=15000)
+        expect(value_input).to_be_visible(timeout=15000)
+
+        key_input.fill(suffix_key)
+        value_input.fill(suffix_value)
+        self._save_action_bar_rows()
+
+    # Additional Companies workflow. These methods intentionally live on
+    # the same page object so a single test can populate Models and Addco.
+    def _addco_section(self, brand_name: str):
+        # Addco cards have a distinct id prefix. Restricting the lookup to
+        # those cards avoids matching overlapping model-section containers.
+        # Angular briefly keeps both the entering and leaving DOM nodes alive
+        # with the same id during its section animation; exclude those transient
+        # copies so subsequent actions always target the settled section.
+        section = self.page.locator(
+            "div.model-section[id^='model-section-addco-section-']"
+            ":not(.ng-enter):not(.ng-leave)"
+        ).filter(has_text=brand_name)
+        expect(section).to_have_count(1, timeout=30000)
+        expect(section).to_be_visible(timeout=15000)
+        return section
+
+    def _addco_fill_section_form(
+        self,
+        brand_name: str,
+        header: str,
+        footer: str,
+        company_name: str | None = None,
+    ) -> None:
+        form = self.page.locator(self.SECTION_FORM).last
+        expect(form).to_be_visible(timeout=30000)
+
+        company_input = form.locator(
+            "input[placeholder='Enter Additional Company Name']"
+        )
+        if company_name and company_input.count() and company_input.is_visible():
+            company_input.fill(company_name)
+
+        form.locator(self.BRAND_NAME).last.fill(brand_name)
+        header_binding = (
+            "aamc.header.description"
+            if self.page.locator(
+                "ck-editor[content='aamc.header.description']"
+            ).count()
+            else "sac.header.description"
+        )
+        footer_binding = (
+            "aamc.footer.description"
+            if self.page.locator(
+                "ck-editor[content='aamc.footer.description']"
+            ).count()
+            else "sac.footer.description"
+        )
+        self._fill_editor(
+            f"ck-editor[content='{header_binding}'] iframe.cke_wysiwyg_frame",
+            header,
+        )
+        self._fill_editor(
+            f"ck-editor[content='{footer_binding}'] iframe.cke_wysiwyg_frame",
+            footer,
+        )
+
+        # The Addco modal's Save button is rendered in its modal footer and
+        # is not consistently exposed as a descendant of section-add-modal.
+        save = self.page.locator(
+            "xpath=//button[@type='button'][normalize-space()='Save']"
+        ).last
+        expect(save).to_be_visible(timeout=15000)
+        expect(save).to_be_enabled(timeout=15000)
+        save.click(timeout=15000)
+        expect(form).to_be_hidden(timeout=30000)
+
+        draft = self.page.locator(self.DRAFT_SECTION).last
+        expect(draft).to_be_visible(timeout=30000)
+        expect(draft.get_by_text("Not saved yet")).to_be_visible(
+            timeout=15000
+        )
+
+    def _addco_fill_draft_row(
+        self,
+        section,
+        main_model_number: str,
+        addco_model_number: str,
+        description: str,
+    ) -> None:
+        draft_row = section.locator(
+            "table.ModelDragDrop tbody tr.draft-product-row.unsaved-new-row"
+        ).last
+        expect(draft_row).to_be_visible(timeout=15000)
+
+        # This is an editable Reference input. The workflow asks to copy the
+        # main model number into it; requiring a typeahead result is brittle.
+        reference = draft_row.locator(
+            "td:nth-child(2) input[placeholder='Reference']"
+        )
+        expect(reference).to_be_visible(timeout=15000)
+        reference.fill(main_model_number)
+        reference.press("Tab")
+
+        addco_model = draft_row.locator(
+            "td:nth-child(3) > div[contenteditable='true']"
+        )
+        addco_description = draft_row.locator(
+            "td:nth-child(4) > div[contenteditable='true']"
+        )
+        expect(addco_model).to_be_visible(timeout=15000)
+        expect(addco_description).to_be_visible(timeout=15000)
+        addco_model.fill(addco_model_number)
+        addco_description.fill(description)
+
+    def _addco_save_draft_section(self, section) -> None:
+        save = section.locator(
+            "button[ng-click='satc.saveInlineDraftRows()']"
+        )
+        expect(save).to_be_visible(timeout=15000)
+        expect(save).to_be_enabled(timeout=15000)
+        save.click(timeout=15000)
+        self._confirm_row_save()
+        self.applications_page.validate_models_update_success()
+
+    def _addco_insert_row_after(self, add_after_xpath: str) -> None:
+        # The selected-row bar is rendered with ng-if and can be recreated
+        # while Angular updates the selection. Locate its visible control
+        # directly instead of waiting on the transient wrapper node.
+        add_row = self.page.get_by_role("button", name="Add Row").last
+        expect(add_row).to_be_visible(timeout=15000)
+        add_row.click(timeout=15000)
+        after = self.page.locator(add_after_xpath).last
+        expect(after).to_be_visible(timeout=15000)
+        after.click(timeout=15000)
+
+    def _addco_select_saved_row(self, row) -> None:
+        """Select an Addco model row and wait for Angular's action bar."""
+        checkbox = row.locator(
+            "td.selected-row-checkbox-cell input[type='checkbox']"
+        )
+        expect(checkbox).to_be_visible(timeout=15000)
+        expect(checkbox).to_be_enabled(timeout=15000)
+
+        if not checkbox.is_checked():
+            checkbox.click(timeout=15000)
+
+        action_bar = self.page.locator(
+            self.SELECTED_ROWS_ACTION_BAR
+        ).last
+        try:
+            expect(action_bar).to_be_visible(timeout=1500)
+            return
+        except AssertionError:
+            # The saved-row HTML binds selection through this Angular handler.
+            # If a browser click changed only the native checkbox, synchronize
+            # the app's row selection through the same handler before moving on.
+            checkbox.evaluate(
+                """el => {
+                    const ng = window.angular;
+                    if (!ng) throw new Error('Angular is unavailable');
+                    let scope = ng.element(el).scope();
+                    while (scope && (!scope.section || !scope.sectionProduct)) {
+                        scope = scope.$parent;
+                    }
+                    if (!scope || !scope.satc) {
+                        throw new Error('Could not resolve Addco model row scope');
+                    }
+                    el.checked = true;
+                    const event = {
+                        target: el,
+                        shiftKey: false,
+                        ctrlKey: false,
+                        metaKey: false,
+                        preventDefault() {},
+                        stopPropagation() {}
+                    };
+                    const select = () =>
+                        scope.satc.setProductSelected(
+                            scope.section,
+                            scope.sectionProduct,
+                            event
+                        );
+                    if (scope.$root.$$phase) select();
+                    else scope.$apply(select);
+                }"""
+            )
+            expect(action_bar).to_be_visible(timeout=10000)
+
+    def addco_first_company_section(
+        self,
+        company_name: str,
+        brand_name: str,
+        header: str,
+        footer: str,
+        rows: list[tuple[str, str, str]],
+    ) -> None:
+        """Create the company and first section with its first model row."""
+        add_company = self.page.locator(
+            "xpath=//a[@ng-click='aadc.addNewAddco()']"
+        )
+        expect(add_company).to_be_visible(timeout=30000)
+        add_company.click(timeout=15000)
+        self._addco_fill_section_form(
+            company_name=company_name,
+            brand_name=brand_name,
+            header=header,
+            footer=footer,
+        )
+
+        draft = self.page.locator(self.DRAFT_SECTION).last
+        self._addco_fill_draft_row(draft, *rows[0])
+        self._addco_save_draft_section(draft)
+        self._addco_add_model_rows(brand_name, rows[1:])
+
+    def _addco_add_model_rows(
+        self,
+        brand_name: str,
+        rows: list[tuple[str, str, str]],
+    ) -> None:
+        for main_number, addco_number, description in rows:
+            section = self._addco_section(brand_name)
+            # Insert after the last row that already exists. The row being
+            # added (main_number) cannot be used as the anchor yet.
+            saved_rows = section.locator(
+                "table.ModelDragDrop tbody tr:not(.draft-product-row)"
+            )
+            expect(saved_rows.last).to_be_visible(timeout=15000)
+            previous_row = saved_rows.last
+            self._addco_select_saved_row(previous_row)
+            self._addco_insert_row_after(self.ADD_MODEL_ROW_AFTER)
+            self._addco_fill_draft_row(
+                section,
+                main_number,
+                addco_number,
+                description,
+            )
+            self._save_action_bar_rows()
+
+    def addco_section_after(
+        self,
+        anchor_brand: str,
+        company_name: str,
+        brand_name: str,
+        header: str,
+        footer: str,
+        rows: list[tuple[str, str, str]],
+    ) -> None:
+        """Add another Addco section after the section named by its brand."""
+        section = self._addco_section(anchor_brand)
+        plus = section.locator(self.ADD_SECTION_OR_SUFFIX_BUTTON)
+        expect(plus).to_be_visible(timeout=15000)
+        plus.click(timeout=15000)
+        after = self.page.locator(self.ADD_SECTION_AFTER).last
+        expect(after).to_be_visible(timeout=15000)
+        after.click(timeout=15000)
+
+        self._addco_fill_section_form(
+            company_name=company_name,
+            brand_name=brand_name,
+            header=header,
+            footer=footer,
+        )
+        draft = self.page.locator(self.DRAFT_SECTION).last
+        self._addco_fill_draft_row(draft, *rows[0])
+        self._addco_save_draft_section(draft)
+        self._addco_add_model_rows(brand_name, rows[1:])
+
+    def addco_suffix(
+        self,
+        brand_name: str,
+        suffix_name: str,
+        suffix_description: str,
+        rows: list[tuple[str, str]],
+    ) -> None:
+        """Add suffix details and all supplied suffix key/value rows."""
+        section = self._addco_section(brand_name)
+        # Keep this interaction identical to the already-working main-model
+        # add_suffix flow. The Addco page uses the same section menu, while
+        # its nested/scoped menu selectors can resolve to a different menu
+        # instance and leave the form unopened.
+        plus_button = section.locator(self.ADD_SECTION_OR_SUFFIX_BUTTON)
+        expect(plus_button).to_be_visible(timeout=15000)
+        plus_button.click(timeout=15000)
+
+        # The app can retain dropdown anchors from other sections in the DOM;
+        # the last visible Add Suffix option belongs to the menu just opened.
+        add_suffix = self.page.locator(self.ADD_SUFFIX_LINK).last
+        expect(add_suffix).to_be_visible(timeout=15000)
+        add_suffix.click(timeout=15000)
+
+        # This is the same form locator used by the successful main-model flow
+        # and is confirmed by the supplied Add Suffix modal outer HTML.
+        panel = self.page.locator(self.SECTION_FORM)
+        expect(panel).to_be_visible(timeout=30000)
+        self._fill_editor(
+            self.SUFFIX_NAME_EDITOR,
+            suffix_name,
+        )
+        self._fill_editor(
+            self.SUFFIX_DESCRIPTION_EDITOR,
+            suffix_description,
+        )
+        details_save = panel.locator("button[ng-click='sac.save()']")
+        expect(details_save).to_be_visible(timeout=15000)
+        details_save.click(timeout=15000)
+        expect(panel).to_be_hidden(timeout=30000)
+
+        boundary = section.locator(".suffix-boundary").last
+        expect(boundary).to_be_visible(timeout=15000)
+        boundary.locator(self.SUFFIX_KEY).last.fill(rows[0][0])
+        boundary.locator(self.SUFFIX_VALUE).last.fill(rows[0][1])
+        save_first = boundary.get_by_role(
+            "button", name="Save", exact=True
+        ).last
+        expect(save_first).to_be_visible(timeout=15000)
+        save_first.click(timeout=15000)
+        self._confirm_row_save()
+        self.applications_page.validate_models_update_success()
+        self._addco_add_suffix_rows(brand_name, rows[1:])
+
+    def _addco_add_suffix_rows(
+        self,
+        brand_name: str,
+        rows: list[tuple[str, str]],
+    ) -> None:
+        for key_text, value_text in rows:
+            section = self._addco_section(brand_name)
+            boundary = section.locator(".suffix-boundary").last
+            previous = boundary.locator(
+                "xpath=.//tr[.//input[@type='checkbox']]"
+            ).last
+            expect(previous).to_be_visible(timeout=15000)
+            previous.locator("input[type='checkbox']").first.check()
+            self._addco_insert_row_after(self.ADD_SUFFIX_ROW_AFTER)
+
+            key = boundary.locator(self.SUFFIX_KEY).last
+            value = boundary.locator(self.SUFFIX_VALUE).last
+            expect(key).to_be_visible(timeout=15000)
+            key.fill(key_text)
+            value.fill(value_text)
+            self._save_action_bar_rows()

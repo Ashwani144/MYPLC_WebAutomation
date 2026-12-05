@@ -851,8 +851,7 @@ class ApplicationDetailsPage(BasePage):
     def _configure_write_up_action_item(self, dialog: Locator) -> None:
         priority_button = dialog.get_by_role(
             "button",
-            name="Select Priority",
-            exact=True,
+            name=re.compile(r"^(?:Select Priority|Normal)$"),
         )
         expect(priority_button).to_be_visible(timeout=15000)
         priority_button.click(timeout=15000)
