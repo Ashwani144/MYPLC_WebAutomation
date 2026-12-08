@@ -380,9 +380,14 @@ def _get_report_scenarios() -> list[dict]:
                 "model_summaries": [],
                 "step_screenshots": {},
                 "step_durations": {},
+                "full_size_evidence": False,
             },
         )
         scenario["results"].append(result)
+        scenario["full_size_evidence"] = (
+            scenario["full_size_evidence"]
+            or result.get("full_size_evidence", False)
+        )
         for step, duration in result.get("step_durations", {}).items():
             step_number = int(step)
             scenario["step_durations"][step_number] = (
@@ -616,6 +621,10 @@ def pytest_runtest_makereport(
                 for key, value in item.user_properties
                 if key == "workflow_step_screenshot"
             ],
+            "full_size_evidence": any(
+                key == "workflow_full_size_evidence" and value
+                for key, value in item.user_properties
+            ),
         }
     )
 
@@ -939,6 +948,7 @@ def _generate_scenario_table(
     statuses: list[str] | None = None,
     step_screenshots: dict[int, str] | None = None,
     step_durations: dict[int, float] | None = None,
+    full_size_evidence: bool = False,
 ) -> str:
     """Generate the scenario step table with optional visual evidence."""
     steps = SCENARIO_STEPS if steps is None else steps
@@ -1047,7 +1057,7 @@ def _generate_scenario_table(
         </tr>
         """
 
-    return f"""
+    scenario_table = f"""
     <table class="scenario-table{' has-response-time' if response_time_column else ''}">
 
         <thead>
@@ -1090,6 +1100,48 @@ def _generate_scenario_table(
 
     </table>
     """
+
+    if full_size_evidence:
+        evidence_items = []
+        for step_number, screenshot_path in sorted(step_screenshots.items()):
+            path = Path(screenshot_path)
+            if not path.is_file():
+                LOGGER.warning(
+                    "Workflow screenshot for step %d was not found: %s",
+                    step_number,
+                    path,
+                )
+                continue
+
+            image = _image_to_base64(path)
+            if not image:
+                continue
+
+            description = (
+                steps[step_number - 1]
+                if 0 < step_number <= len(steps)
+                else f"Step {step_number}"
+            )
+            evidence_items.append(
+                f"""
+                <figure class="workflow-evidence-item">
+                    <figcaption>
+                        Step {step_number}: {escape(description)}
+                    </figcaption>
+                    <img src="{image}" alt="Full-size evidence for step {step_number}">
+                </figure>
+                """
+            )
+
+        if evidence_items:
+            scenario_table += (
+                '<section class="workflow-evidence-gallery">'
+                "<h3>Visual Evidence</h3>"
+                + "".join(evidence_items)
+                + "</section>"
+            )
+
+    return scenario_table
 
 
 # ============================================================
@@ -1364,6 +1416,7 @@ def _generate_pdf_source_html() -> None:
             scenario["statuses"],
             scenario["step_screenshots"],
             scenario["step_durations"],
+            scenario["full_size_evidence"],
         )
         scenario_tables.append(
             f"""
@@ -1779,6 +1832,45 @@ body {{
     max-height: 72px;
 
     object-fit: contain;
+}}
+
+.workflow-evidence-gallery {{
+
+    margin-top: 16px;
+
+    page-break-before: always;
+}}
+
+.workflow-evidence-gallery h3 {{
+
+    margin-bottom: 10px;
+}}
+
+.workflow-evidence-item {{
+
+    margin: 0 0 14px;
+
+    page-break-inside: avoid;
+}}
+
+.workflow-evidence-item figcaption {{
+
+    margin-bottom: 6px;
+
+    font-weight: 600;
+}}
+
+.workflow-evidence-item img {{
+
+    display: block;
+
+    width: 100%;
+
+    max-height: 7.5in;
+
+    object-fit: contain;
+
+    border: 1px solid #d9e1e8;
 }}
 
 .step-passed {{

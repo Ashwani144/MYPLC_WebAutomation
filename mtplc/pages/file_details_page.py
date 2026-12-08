@@ -44,6 +44,7 @@ class FileDetailsPage(BasePage):
             re.compile(r".*/admin/projects#/details/\d+/applications/?"),
             timeout=30000,
         )
+
         LOGGER.info("Opened associated File %s", file_number)
         return file_number
 
@@ -52,23 +53,64 @@ class FileDetailsPage(BasePage):
         models_tab = self.page.locator(self.MODELS_TAB)
         expect(models_tab).to_be_visible(timeout=30000)
         models_tab.click(timeout=15000)
+
         expect(self.page).to_have_url(
             re.compile(r".*/admin/projects#/details/\d+/products/?"),
             timeout=30000,
         )
+
         LOGGER.info("Opened Models tab on the admin File page")
+
+    def _visible_model_cell(self, model_number: str):
+        """Return the File table cell matching an exact model number."""
+        return self.page.get_by_role(
+            "cell",
+            name=model_number,
+            exact=True,
+        )
+
+    def _scroll_to_models(
+        self,
+        model_numbers: tuple[str, ...],
+    ) -> None:
+        """Scroll the File Models tab gradually while its rows render."""
+        viewport_height = self.page.evaluate("() => window.innerHeight")
+        observed_models: set[str] = set()
+
+        for _ in range(30):
+            for model_number in model_numbers:
+                model_cell = self._visible_model_cell(model_number).first
+                if not model_cell.count():
+                    continue
+
+                bounds = model_cell.bounding_box()
+                if (
+                    bounds is not None
+                    and bounds["y"] < viewport_height
+                    and bounds["y"] + bounds["height"] > 0
+                ):
+                    observed_models.add(model_number)
+
+            if len(observed_models) == len(model_numbers):
+                return
+
+            self.page.mouse.wheel(0, 350)
+            self.page.wait_for_timeout(350)
 
     def validate_model_numbers_visible(
         self,
         model_numbers: tuple[str, ...],
     ) -> None:
-        """Verify each expected model number is visible in the File."""
+        """Verify each expected model number in the visible File model rows."""
+        if not model_numbers:
+            raise ValueError("Provide at least one model number to verify.")
+
+        self._scroll_to_models(model_numbers)
+
         for model_number in model_numbers:
-            model = self.page.get_by_text(
-                model_number,
-                exact=True,
-            ).first
-            expect(model).to_be_visible(timeout=60000)
+            model_cell = self._visible_model_cell(model_number)
+            expect(model_cell.first).to_be_visible(timeout=60000)
+
             LOGGER.info(
                 "Model number %s is visible on the File",
                 model_number,
@@ -81,17 +123,21 @@ class FileDetailsPage(BasePage):
         )
         expect(additional_companies_tab).to_be_visible(timeout=30000)
         additional_companies_tab.click(timeout=15000)
-        LOGGER.info("Opened Additional Companies tab on the admin File page")
+
+        LOGGER.info(
+            "Opened Additional Companies tab on the admin File page"
+        )
 
     def validate_additional_company_model_visible(
         self,
         model_number: str,
     ) -> None:
-        """Scroll to and verify the Additional Company model on the File."""
-        model = self.page.get_by_text(model_number, exact=True).first
-        expect(model).to_be_visible(timeout=60000)
-        model.scroll_into_view_if_needed(timeout=15000)
-        expect(model).to_be_visible(timeout=15000)
+        """Scroll to and verify an Additional Company model on the File."""
+        model_cell = self._visible_model_cell(model_number)
+        expect(model_cell.first).to_be_visible(timeout=60000)
+        model_cell.first.scroll_into_view_if_needed(timeout=15000)
+        expect(model_cell.first).to_be_visible(timeout=15000)
+
         LOGGER.info(
             "Additional Company model number %s is visible on the File",
             model_number,
